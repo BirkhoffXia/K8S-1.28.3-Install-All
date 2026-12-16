@@ -1,0 +1,87 @@
+# ============================================================
+#触发 Pipeline (gitops-loop)
+#        │  传参 from-tag=1.27-alpine, to-tag=1.28-alpine
+#        ▼
+#Task: gitops-bump-image
+#        │
+#        ├─ 1. 从 Secret 取 GIT_TOKEN，克隆 GitOps 仓库
+#        ├─ 2. sed 改 app.yaml 里的 nginx tag
+#        ├─ 3. 无变化则退出
+#        ├─ 4. commit + push 回 main
+#        └─ 5. 打印日志
+#        │
+#        ▼
+#Git 仓库 main 分支更新
+#        │
+#        ▼
+#ArgoCD 检测到 Git 变化 ──> 自动同步 ──> 集群部署新版本 nginx
+# ============================================================
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: gitops-bump-image
+  namespace: tekton-pipelines
+spec:
+  params:
+    - name: repo-url
+      type: string
+      default: gitlab.gitlab.svc.cluster.local/root/gitops-demo.git
+    - name: from-tag
+      type: string
+      default: 1.27-alpine
+    - name: to-tag
+      type: string
+      default: 1.28-alpine
+  steps:
+    - name: bump-image
+      image: docker.m.daocloud.io/alpine/git:latest
+      envFrom:
+        - secretRef:
+            name: gitlab-token
+      script: |
+        #!/bin/sh
+        set -e
+        echo "=== 1. 清洗令牌并克隆 GitOps 仓库 ==="
+        TOKEN=$(printf '%s' "$GIT_TOKEN" | tr -d '\r\n')
+        WORK=/tmp/gitops-work-$(date +%s)
+        git clone "http://oauth2:${TOKEN}@$(params.repo-url)" "$WORK"
+        cd "$WORK"
+        echo "=== 2. 变更前 ==="
+        grep 'image: docker.m.daocloud.io/library/nginx' app.yaml
+        echo "=== 3. 修改镜像 tag ==="
+        sed -i "s|nginx:$(params.from-tag)|nginx:$(params.to-tag)|g" app.yaml
+        grep 'image: docker.m.daocloud.io/library/nginx' app.yaml
+        if git diff --quiet; then
+          echo "无变更,流程结束"
+          exit 0
+        fi
+        echo "=== 4. 提交并推送 ==="
+        git config user.email "tekton@demo.local"
+        git config user.name "Tekton GitOps Bot"
+        git add app.yaml
+        git commit -m "chore(gitops): nginx $(params.from-tag) -> $(params.to-tag)"
+        git push "http://oauth2:${TOKEN}@$(params.repo-url)" HEAD:main
+        echo "=== 5. 最新提交 ==="
+        git log --oneline -2
+        echo "=== GitOps 仓库已更新,等待 ArgoCD 同步 ==="
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: gitops-loop
+  namespace: tekton-pipelines
+spec:
+  params:
+    - name: from-tag
+      default: 1.27-alpine
+    - name: to-tag
+      default: 1.28-alpine
+  tasks:
+    - name: bump
+      taskRef:
+        name: gitops-bump-image
+      params:
+        - name: from-tag
+          value: $(params.from-tag)
+        - name: to-tag
+          value: $(params.to-tag)

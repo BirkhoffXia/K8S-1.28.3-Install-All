@@ -1,0 +1,63 @@
+# ============================================================
+# 文件:00-命名空间/namespaces.yaml
+# 作用:创建本集群所有业务命名空间
+# 执行:kubectl apply -f 00-命名空间/namespaces.yaml
+# 说明:命名空间相当于"文件夹",用于隔离不同用途的资源
+# ============================================================
+
+# ---------- 可观测性(监控/日志/链路)----------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    # 该标签让 Prometheus 能发现本命名空间下的 PodMonitor
+    purpose: observability
+---
+# ---------- TiOps 平台(流水线/GitOps)----------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tekton-pipelines
+  labels:
+    # 【重要】Tekton 任务 Pod 需要 baseline,否则会 PodAdmissionFailed
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    purpose: devops
+---
+# ---------- 业务应用 ----------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apps
+  labels:
+    # 【重要】开启 Istio sidecar 自动注入
+    istio-injection: enabled
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: helloworld
+  labels:
+    purpose: demo
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo-gitops
+  labels:
+    # ArgoCD 演示应用的目标命名空间(由 ArgoCD 自动创建也可)
+    purpose: demo
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitlab
+  labels:
+    purpose: devops

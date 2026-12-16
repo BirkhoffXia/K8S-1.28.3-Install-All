@@ -1,0 +1,69 @@
+# ============================================================
+#                    ┌─────────────── service.pipelines ───────────────┐
+#应用 --OTLP--> otlp ─┤ traces:  mem_limiter → batch → debug + Jaeger   │
+#                     │ metrics: mem_limiter → batch → debug + Prometheus│
+#nginx-exporter ─┐    │ logs:    mem_limiter → batch → debug + Loki     │
+#               └─> prometheus ┘                                       │
+#                    └──────────────────────────────────────────────────┘
+# ============================================================                   
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-config
+  namespace: monitoring
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: nginx-exporter
+              scrape_interval: 15s
+              static_configs:
+                - targets: ["nginx-exporter.monitoring.svc:9113"]
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 200
+      batch:
+        timeout: 5s
+        send_batch_size: 512
+
+    exporters:
+      debug:
+        verbosity: basic
+      prometheus:
+        endpoint: "0.0.0.0:8889"
+        resource_to_telemetry_conversion:
+          enabled: true
+      otlp/jaeger:
+        endpoint: jaeger.monitoring.svc:4317
+        tls:
+          insecure: true
+      # Loki 3.x 原生支持 OTLP 日志写入
+      otlphttp/loki:
+        endpoint: http://loki.monitoring.svc:3100/otlp
+        tls:
+          insecure: true
+
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [debug, otlp/jaeger]
+        metrics:
+          receivers: [otlp, prometheus]
+          processors: [memory_limiter, batch]
+          exporters: [debug, prometheus]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [debug, otlphttp/loki]

@@ -1,0 +1,29 @@
+# ============================================================
+# 文件:01-底座/02-pvc-示例.yaml
+# 作用:演示如何创建持久化存储(PVC)
+# 说明:local-path 不是默认 StorageClass,必须显式写 storageClassName
+#       【新手最常见的坑】忘了写 storageClassName → PVC 一直 Pending
+# ============================================================
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: demo-pvc
+  namespace: monitoring      # 改成你要用的命名空间
+spec:
+  # 【关键】local-path 是本集群唯一的 StorageClass
+  # 查看:kubectl get sc
+  # 不写这一行 → PVC 会一直 Pending(因为没有默认 SC)
+  storageClassName: local-path
+
+  # 访问模式:
+  #   ReadWriteOnce(RWO)= 只能被一个节点挂载(本环境都用这个)
+  #   ReadOnlyMany(ROX) = 多节点只读
+  #   ReadWriteMany(RWX)= 多节点读写(本地盘不支持)
+  accessModes:
+    - ReadWriteOnce
+
+  resources:
+    requests:
+      # 【核心配置】申请容量,local-path 会真的占用节点磁盘
+      storage: 1Gi

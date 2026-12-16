@@ -1,0 +1,56 @@
+# ============================================================
+#【集群外部】
+#  浏览器 ──> <节点IP>:31686 ──> Service(jaeger:16686) ──> Pod:16686 (Jaeger UI)
+#                                                             │
+#【集群内部】                                                   │ 同一批数据
+#  OTel Collector ──> jaeger.monitoring.svc:4317 ──> Service(4317) ──> Pod:4317 (接收 OTLP)
+# ============================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  namespace: monitoring
+  labels:
+    app: jaeger
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jaeger
+  template:
+    metadata:
+      labels:
+        app: jaeger
+    spec:
+      containers:
+        - name: jaeger
+          image: docker.m.daocloud.io/jaegertracing/all-in-one:latest
+          env:
+            - name: COLLECTOR_OTLP_ENABLED
+              value: "true"
+            - name: SPAN_STORAGE_TYPE
+              value: memory
+            - name: MEMORY_MAX_TRACES
+              value: "5000"
+          ports:
+            - {containerPort: 16686, name: ui}
+            - {containerPort: 4317, name: otlp-grpc}
+            - {containerPort: 4318, name: otlp-http}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: jaeger
+  ports:
+    - {name: ui, port: 16686, targetPort: 16686, nodePort: 31686}
+    - {name: otlp-grpc, port: 4317, targetPort: 4317}
+    - {name: otlp-http, port: 4318, targetPort: 4318}

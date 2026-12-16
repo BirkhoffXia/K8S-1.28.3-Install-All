@@ -1,0 +1,79 @@
+# ============================================================
+#你 curl <节点IP>:30180
+#        │
+#        ▼
+#hello-otel Pod (Java + Agent 自动埋点)
+#        │  OTLP gRPC → otel-collector.monitoring.svc:4317
+#        ▼
+#OTel Collector (receivers: otlp)
+#        │
+#        ├── traces → otlp/jaeger → Jaeger (内存, UI :31686 看链路)
+#        └── logs   → otlphttp/loki → Loki (PVC 持久化)
+#                                        │
+#                                        ▼
+#                                   Grafana (数据源指向 loki:3100, 查日志)
+# ============================================================                                 
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-otel
+  namespace: helloworld
+  labels:
+    app: hello-otel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hello-otel
+  template:
+    metadata:
+      labels:
+        app: hello-otel
+    spec:
+      initContainers:
+        - name: fetch-javaagent
+          image: docker.m.daocloud.io/library/busybox:1.36.1
+          command:
+            - /bin/sh
+            - -c
+            - |
+              wget -q -O /otel/opentelemetry-javaagent.jar \
+                http://192.168.40.132:18002/otel/opentelemetry-javaagent.jar
+              ls -lh /otel/
+          volumeMounts:
+            - {name: otel, mountPath: /otel}
+      containers:
+        - name: app
+          image: docker.m.daocloud.io/ikubernetes/spring-boot-helloworld:v0.9.5
+          ports:
+            - {containerPort: 80, name: http}
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-javaagent:/otel/opentelemetry-javaagent.jar \
+-Dotel.javaagent.debug=false \
+-Dotel.service.name=hello-otel \
+-Dotel.traces.exporter=otlp \
+-Dotel.metrics.exporter=none \
+-Dotel.logs.exporter=otlp \
+-Dotel.exporter.otlp.endpoint=http://otel-collector.monitoring.svc:4317 \
+-Dotel.exporter.otlp.protocol=grpc"
+          volumeMounts:
+            - {name: otel, mountPath: /otel, readOnly: true}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: otel
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-otel
+  namespace: helloworld
+spec:
+  type: NodePort
+  selector:
+    app: hello-otel
+  ports:
+    - {name: http, port: 80, targetPort: 80, nodePort: 30180}

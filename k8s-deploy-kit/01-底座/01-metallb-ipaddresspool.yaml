@@ -1,0 +1,41 @@
+# ============================================================
+# 文件:01-底座/01-metallb-ipaddresspool.yaml
+# 作用:定义 LoadBalancer 类型的 Service 可以使用的 IP 范围
+# 前提:已安装 MetalLB(helm -n metallb-system list)
+# 执行:kubectl apply -f 01-底座/01-metallb-ipaddresspool.yaml
+# 说明:
+#   - 裸金属集群没有云厂商的 LB,靠 MetalLB 分配"外部 IP"
+#   - IPAddressPool = 可分配的地址池
+#   - L2Advertisement = 通过二层(ARP)对外宣告这些 IP
+# ============================================================
+
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: localip-pool
+  namespace: metallb-system
+spec:
+  # 【核心配置】可分配的 VIP 范围
+  # 目的:给 LoadBalancer 类型的 Service 从中取一个 IP
+  # 注意:必须是本网段内未被占用的地址,且不要与本机 IP 冲突
+  addresses:
+    - 192.168.40.51-192.168.40.80
+  # 允许自动分配(不写死 Service 的 loadBalancerIP)
+  autoAssign: true
+  # 避免分配有问题的 IP(如网络/广播地址)
+  avoidBuggyIPs: true
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: localip-pool-l2a
+  namespace: metallb-system
+spec:
+  # 【核心配置】绑定到哪个网卡
+  # 目的:决定 MetalLB 从哪块网卡回应 ARP,从而让 VIP 可被访问
+  # 查看网卡名:ip a(本环境是 ens33)
+  interfaces:
+    - ens33
+  # 存根:只宣告 localip-pool 中的地址
+  ipAddressPools:
+    - localip-pool
